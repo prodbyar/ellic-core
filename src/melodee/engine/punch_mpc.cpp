@@ -76,8 +76,12 @@ void Punch::mpc(float dry_l, float dry_r, float& wet_l, float& wet_r, double sin
     }
     case K::TapeStop: { // decelerate over a selected number of bars; K2 blends the stopped sound with the input
         const double duration = std::max(1.0, bar * pad_fx_speeds[std::clamp<int>(param[0], 0, 10)]);
-        const double rate = std::max(0.0, 1.0 - since / duration);
-        lag = std::min(lag + 1.0 - rate, double(history - 4));
+        // Longer stops bend more gently so the read head reaches zero speed before the history limit.
+        const double lag_limit = double(history - 16);
+        const double curve = std::max(1.0, duration / lag_limit - 1.0);
+        const double progress = std::min(1.0, since / duration);
+        const double rate = std::max(0.0, 1.0 - std::pow(progress, curve));
+        if (since < duration) lag += 1.0 - rate;
         replay(lag + 1);
         const float mix = pct(1);
         wet_l = dry_l + (wet_l * float(rate) - dry_l) * mix;

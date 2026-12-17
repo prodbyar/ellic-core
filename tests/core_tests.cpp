@@ -2952,6 +2952,44 @@ void pad_fx_and_flex() {
         auto long_stop = render_stop(1, 100, 23000);  // 1 bar
         CHECK(short_stop[11025] < long_stop[11025] && short_stop[22500] < 0.1f && long_stop[22500] > 0.5f);
     }
+    // At 96 kHz, a two-bar stop at 60 BPM outlasts the two-second history. Its read-head must keep slowing,
+    // rather than reaching the buffer limit and returning to live speed.
+    {
+        const float rate_was = dsp::sample_rate();
+        dsp::device_rate.store(96000.0f);
+        constexpr unsigned period = 96, prefill = 1024, frames = 680000, window = 4096;
+        Punch punch;
+        std::vector<float> warm_l(prefill), warm_r(prefill);
+        for (unsigned n = 0; n < prefill; ++n) {
+            double phase = 2 * M_PI * n / period;
+            warm_l[n] = float(std::sin(phase)); warm_r[n] = float(std::cos(phase));
+        }
+        punch.process(warm_l.data(), warm_r.data(), prefill);
+        const int16_t params[] {0, 100, 0}; // two bars, fully wet
+        constexpr double bar = 4.0 * 96000.0; // one 4/4 bar at 60 BPM
+        punch.start(PunchKind::TapeStop, 1, bar, bar / 16, 0, params);
+        std::vector<float> l(frames), r(frames);
+        for (unsigned n = 0; n < frames; ++n) {
+            double phase = 2 * M_PI * (prefill + n) / period;
+            l[n] = float(std::sin(phase)); r[n] = float(std::cos(phase));
+        }
+        punch.process(l.data(), r.data(), frames);
+        auto phase_speed = [&](unsigned first) {
+            double previous = std::atan2(l[first], r[first]), total = 0;
+            for (unsigned n = first + 1; n < first + window; ++n) {
+                double phase = std::atan2(l[n], r[n]);
+                double step = phase - previous;
+                if (step > M_PI) step -= 2 * M_PI;
+                else if (step < -M_PI) step += 2 * M_PI;
+                total += step;
+                previous = phase;
+            }
+            return total / (window - 1) / (2 * M_PI / period);
+        };
+        const double early = phase_speed(400000), middle = phase_speed(560000), late = phase_speed(640000);
+        CHECK(early > middle && middle > late && late < 0.5);
+        dsp::device_rate.store(rate_was);
+    }
     // Rev Stepper: forwards, backwards, forwards ... then a new slice let through.
     {
         Punch punch;
