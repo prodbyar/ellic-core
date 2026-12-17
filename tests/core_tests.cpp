@@ -2883,9 +2883,21 @@ void pad_fx_and_flex() {
             CHECK(pad_fx_defaults[m][n] == (pi.label ? pi.initial : 0));
         }
     CHECK(std::string(mpc_pad_fx(0).name) == "Half Speed" && std::string(mpc_pad_fx(15).name) == "Reverb");
+    CHECK(mpc_pad_fx(1).kind == PunchKind::Chorus && mpc_pad_fx(4).kind == PunchKind::Comb);
     CHECK(punch_on_pad(2, 0) == int(PunchKind::HalfSpeed) && punch_on_pad(2, 15) == int(PunchKind::Reverb));
+    CHECK(punch_on_pad(2, 1) == int(PunchKind::Chorus) && punch_on_pad(2, 4) == int(PunchKind::Comb));
     CHECK(punch_on_pad(0, 3) == int(PunchKind::Loop32) && punch_on_pad(1, 10) == int(PunchKind::Vinyl));
     CHECK(punch_on_pad(1, 11) == int(PunchKind::Backspin) && punch_on_pad(1, 14) == int(PunchKind::Pump) && punch_on_pad(1, 15) == -1);
+    CHECK(unsigned(PunchKind::Chorus) == 28 && unsigned(PunchKind::Comb) == 31);
+    CHECK(unsigned(PunchKind::TapeStop) == punch_count - 1);
+    CHECK(std::string(pad_fx_of(PunchKind::TapeStop).name) == "Tape Stop");
+    CHECK(pad_fx_of(PunchKind::TapeStop).params[0].min == 0 && pad_fx_of(PunchKind::TapeStop).params[0].max == 10 &&
+          pad_fx_of(PunchKind::TapeStop).params[0].initial == pad_tape_stop_defaults[0]);
+    CHECK(std::string(pad_fx_of(PunchKind::TapeStop).params[1].label) == "MIX" &&
+          pad_fx_of(PunchKind::TapeStop).params[1].initial == pad_tape_stop_defaults[1]);
+    CHECK(std::string(mpc_pad_fx(12).params[2].label) == "RESONANCE");
+    CHECK(std::string(pad_fx_of(PunchKind::BeatRepeat).params[2].label) == "MIX" &&
+          pad_fx_of(PunchKind::BeatRepeat).params[2].initial == 100);
     CHECK(std::string(flex_beat(0).name) == "Empty");
     for (unsigned n = 1; n < flex_pads; ++n) CHECK(unsigned(flex_beat(n).kind) < punch_count);
 
@@ -2903,12 +2915,42 @@ void pad_fx_and_flex() {
     // Beat Repeat 1/16 reversed: after the slice, it plays backwards.
     {
         Punch punch;
-        const int16_t params[] {4, 1, 0};
+        const int16_t params[] {4, 1, 100};
         punch.start(PunchKind::BeatRepeat, 1, even_bar, even_bar / 16, 0, params);
         unsigned loop = unsigned(even_bar / 16);
         std::vector<float> l(1), r(1), out;
         for (unsigned n = 0; n < loop * 3; ++n) { l[0] = r[0] = signal(n); punch.process(l.data(), r.data(), 1); out.push_back(l[0]); }
         CHECK(std::fabs(out[loop + 100] - signal(loop - 101)) < 1e-4f);
+    }
+    // Beat Repeat K3 is a true wet/dry control; zero leaves even the frozen/reversed interval dry.
+    {
+        Punch punch;
+        const int16_t params[] {4, 1, 0};
+        punch.start(PunchKind::BeatRepeat, 1, even_bar, even_bar / 16, 0, params);
+        unsigned loop = unsigned(even_bar / 16);
+        std::vector<float> l(loop * 2), r(loop * 2), input;
+        for (unsigned n = 0; n < l.size(); ++n) l[n] = r[n] = signal(n);
+        input = l;
+        punch.process(l.data(), r.data(), unsigned(l.size()));
+        CHECK(l == input);
+    }
+    // Tape Stop's mix can leave the input untouched; its selected musical duration controls the slowdown.
+    {
+        auto render_stop = [&](int duration, int mix, unsigned frames) {
+            Punch punch;
+            std::vector<float> l(1024, 0.75f), r(1024, 0.75f);
+            punch.process(l.data(), r.data(), unsigned(l.size())); // prefill its tape history
+            const int16_t params[] {int16_t(duration), int16_t(mix), 0};
+            punch.start(PunchKind::TapeStop, 1, even_bar, even_bar / 16, 0, params);
+            l.assign(frames, 0.75f); r.assign(frames, 0.75f);
+            punch.process(l.data(), r.data(), frames);
+            return l;
+        };
+        auto dry = render_stop(3, 0, 128);
+        for (float v : dry) CHECK(v == 0.75f);
+        auto short_stop = render_stop(3, 100, 23000); // 1/4 bar
+        auto long_stop = render_stop(1, 100, 23000);  // 1 bar
+        CHECK(short_stop[11025] < long_stop[11025] && short_stop[22500] < 0.1f && long_stop[22500] > 0.5f);
     }
     // Rev Stepper: forwards, backwards, forwards ... then a new slice let through.
     {
@@ -2977,11 +3019,22 @@ void pad_fx_and_flex() {
         auto patterns = std::make_unique<PatternBank>();
         CHECK(project->punch_bank == 2);
         project->pad_fx_params[14] = {2, 80, 2};
+        project->pad_fx_params[12][2] = 23; // legacy PFXP resonance remains distinct from Beat Repeat's Mix
+        project->tape_stop_params = {6, 73};
+        project->beat_repeat_mix = 41;
         project->flex = {1, 60, false};
         auto bytes = save_project(*project, *patterns);
         auto back = std::make_unique<Project>();
         CHECK(load_project(bytes, *back, *patterns).empty());
         CHECK(back->pad_fx_params[14][1] == 80 && back->pad_fx_params[14][2] == 2 && back->flex.mode == 1 && back->flex.mix == 60 && !back->flex.quantize);
+        CHECK(back->pad_fx_params[12][2] == 23 && back->tape_stop_params == PadTapeStopParams({6, 73}) &&
+              back->beat_repeat_mix == 41);
+        auto legacy = bytes;
+        for (size_t n = 0; n + 4 <= legacy.size(); ++n)
+            if (std::memcmp(&legacy[n], "PFX2", 4) == 0) std::memcpy(&legacy[n], "XXXX", 4);
+        auto old_pfxp = std::make_unique<Project>();
+        CHECK(load_project(legacy, *old_pfxp, *patterns).empty() && old_pfxp->pad_fx_params[12][2] == 23 &&
+              old_pfxp->tape_stop_params == pad_tape_stop_defaults && old_pfxp->beat_repeat_mix == 100);
         for (size_t n = 0; n + 4 <= bytes.size(); ++n) if (std::memcmp(&bytes[n], "PFXP", 4) == 0) std::memcpy(&bytes[n], "XXXX", 4);
         auto old = std::make_unique<Project>();
         CHECK(load_project(bytes, *old, *patterns).empty() && old->pad_fx_params == pad_fx_defaults && old->flex.quantize);

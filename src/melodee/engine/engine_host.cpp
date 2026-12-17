@@ -333,6 +333,9 @@ void EngineHost::load_state(const Project& project, bool keep_loops) {
     comp.set(comp_settings);
     // Pad FX's K1-K3 and Flex Beat's settings.
     mpc_params = project.pad_fx_params;
+    mpc_params[unsigned(PunchKind::BeatRepeat) - punch_mpc_first][2] = int16_t(std::clamp<int>(project.beat_repeat_mix, 0, 100));
+    tape_stop_params = {int16_t(std::clamp<int>(project.tape_stop_params[0], 0, 10)),
+                        int16_t(std::clamp<int>(project.tape_stop_params[1], 0, 100)), 0};
     flex_mode = project.flex.mode; flex_mix = flex_mix_own = project.flex.mix; flex_mix_by = -1; flex_quantize = project.flex.quantize;
     if (stock_flex) { stock_flex->set_loop(flex_mode); stock_flex->set_mix(flex_mix); stock_flex->set_quantize(flex_quantize); }
     stock_knob = project.stock_knob;
@@ -918,6 +921,13 @@ void EngineHost::apply(const Command& c) {
         }
         break;
     case Type::PunchParam: {
+        if (c.index == pad_fx_tape_stop_index) {
+            if (c.pattern >= pad_tape_stop_defaults.size()) break;
+            const auto& param = pad_fx_of(PunchKind::TapeStop).params[c.pattern];
+            tape_stop_params[c.pattern] = int16_t(std::clamp<int>(c.value, param.min, param.max));
+            for (auto& l : live) if (l.punch.kind_now() == PunchKind::TapeStop) l.punch.set_params(tape_stop_params.data());
+            break;
+        }
         if (c.index >= 16 || c.pattern >= punch_params) break;
         mpc_params[c.index][c.pattern] = c.value;
         auto kind = PunchKind(punch_mpc_first + c.index);

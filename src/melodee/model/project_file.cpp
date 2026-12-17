@@ -642,6 +642,11 @@ std::vector<uint8_t> save_project(const Project& project, const PatternBank& pat
     for (const auto& one : project.pad_fx_params) for (auto v : one) w.i16(v);
     w.u8(project.flex.mode); w.u8(project.flex.mix); w.u8(project.flex.quantize);
     w.end(at);
+    at = w.begin("PFX2"); // Tape Stop's K1-K2 and Beat Repeat's wet/dry mix, without changing PFXP's legacy values
+    w.u8(1);
+    for (auto v : project.tape_stop_params) w.i16(v);
+    w.i16(project.beat_repeat_mix);
+    w.end(at);
     at = w.begin("CMPR"); // the master compressor (parity phase 7)
     {
         const auto& c = project.compressor;
@@ -2219,6 +2224,12 @@ std::string load_project(const std::vector<uint8_t>& data, Project& target, Patt
         } else if (name == "PFXP") {
             for (auto& one : project->pad_fx_params) for (auto& v : one) v = int16_t(r.i16());
             project->flex.mode = uint8_t(r.u8() & 1); project->flex.mix = uint8_t(std::min(100u, r.u8())); project->flex.quantize = r.u8() != 0;
+        } else if (name == "PFX2") {
+            if (r.u8() == 1) {
+                project->tape_stop_params[0] = int16_t(std::clamp(r.i16(), 0, 10));
+                project->tape_stop_params[1] = int16_t(std::clamp(r.i16(), 0, 100));
+                project->beat_repeat_mix = int16_t(std::clamp(r.i16(), 0, 100));
+            }
         } else if (name == "CMPR") {
             auto& c = project->compressor;
             c.on = r.u8() != 0; c.color = r.u8() != 0;

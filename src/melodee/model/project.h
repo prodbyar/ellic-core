@@ -481,6 +481,8 @@ struct Project {
     uint8_t punch_target = 0, punch_bank = 2, punch_depth = 100, punch_snap = 2, punch_tail = 0;
     bool punch_quantize = true; // Shift + B3 on Pad FX: while playing, a punch waits for its snap grid's next line; off, at once
     PadFxParams pad_fx_params = pad_fx_defaults; // the MPC's Pad FX, K1-K3 each (parity phase 7b)
+    PadTapeStopParams tape_stop_params = pad_tape_stop_defaults; // Tape Stop's duration choice and wet/dry mix
+    int16_t beat_repeat_mix = 100; // Beat Repeat K3; kept separately from PFXP's legacy resonance value
     FlexSettings flex {};                        // Flex Beat (Shift + Pad FX)
     std::array<Track, track_count> tracks {};
     KnobFx knob_fx {};         // Knob FX (parity phase 7)

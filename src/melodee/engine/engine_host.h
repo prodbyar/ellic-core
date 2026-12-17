@@ -1056,7 +1056,11 @@ private:
     };
     std::array<Live, live_slots> live;
     std::array<std::array<int16_t, punch_params>, 16> mpc_params {}; // the MPC's Pad FX: K1-K3 each
-    const int16_t* params_of(PunchKind kind) const { return punch_is_mpc(kind) ? mpc_params[unsigned(kind) - punch_mpc_first].data() : nullptr; }
+    std::array<int16_t, punch_params> tape_stop_params {{pad_tape_stop_defaults[0], pad_tape_stop_defaults[1], 0}};
+    const int16_t* params_of(PunchKind kind) const {
+        if (kind == PunchKind::TapeStop) return tape_stop_params.data();
+        return punch_is_mpc(kind) ? mpc_params[unsigned(kind) - punch_mpc_first].data() : nullptr;
+    }
     void start_live(unsigned slot, const PendingPunch& p);
     void run_live(uint8_t target, float* left, float* right, unsigned frames);
     // Flex Beat: a time effect over the master for a bar, then Empty again (One Shot) or again (Loop).

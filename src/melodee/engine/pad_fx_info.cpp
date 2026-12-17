@@ -37,6 +37,11 @@ const PadFxInfo mpc[16] {
     {K::Delay, "Delay", {P("TIME", 0, 16, 6, Format::Choice, delay_times), P("FEEDBACK", 0, 100, 45), P("RANGE", 0, 2, 0, Format::Choice, delay_ranges)}},
     {K::Reverb, "Reverb", {P("PRE-DELAY", 0, 250, 20, Format::Ms), P("DECAY", 0, 100, 60), P("DIFFUSION", 0, 100, 70)}},
 };
+const PadFxInfo beat_repeat {K::BeatRepeat, "Beat Repeat",
+                             {P("DIVISION", 0, 7, 4, Format::Choice, divisions), P("REVERSE", 0, 1, 0, Format::Switch),
+                              P("MIX", 0, 100, 100)}};
+const PadFxInfo tape_stop {K::TapeStop, "Tape Stop",
+                           {P("DURATION", 0, 10, 3, Format::Choice, speeds), P("MIX", 0, 100, 100), none}};
 const PadFxInfo plain {K::Loop4, "", {none, none, none}};
 
 const FlexInfo flex[flex_pads] {
@@ -54,7 +59,11 @@ const double pad_fx_delay_times[17] {1, 0.5, 0.375, 0.25, 1.0 / 6, 0.1875, 0.125
                                      0.046875, 0.03125, 1.0 / 48, 0.0234375, 0.015625, 1.0 / 96};
 
 const PadFxInfo& mpc_pad_fx(unsigned pad) { return mpc[pad % 16]; }
-const PadFxInfo& pad_fx_of(PunchKind kind) { return punch_is_mpc(kind) ? mpc[unsigned(kind) - punch_mpc_first] : plain; }
+const PadFxInfo& pad_fx_of(PunchKind kind) {
+    if (kind == PunchKind::TapeStop) return tape_stop;
+    if (kind == PunchKind::BeatRepeat) return beat_repeat;
+    return punch_is_mpc(kind) ? mpc[unsigned(kind) - punch_mpc_first] : plain;
+}
 
 int punch_on_pad(unsigned bank, unsigned pad) {
     pad %= 16;

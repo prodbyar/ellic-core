@@ -107,7 +107,7 @@ struct Command {
         Compressor,     // the master compressor: index 0 on, 1 Color, 2 attack, 3 release, 4 amount, 5 In Boost, 6 Sidechain, 7 key track, 8 key pad (-1 the whole track); value
         // Parity phase 7b. Pad FX: up to four punches at once, each in a live slot: PunchOn / PunchOff / PunchDepth with
         // position = slot + 1 (0: slot 1, as before; PunchOff track 254: every slot). PunchParam: index = the MPC's Pad FX
-        // 0..15, pattern = which of its K1-K3, value. FlexBeat: index 0 the pad (0 Empty, 1..15), 1 mode (0 One Shot,
+        // 0..15, pattern = which of its K1-K3, value; 16: Tape Stop, pattern 0/1 = its K1/K2. FlexBeat: index 0 the pad (0 Empty, 1..15), 1 mode (0 One Shot,
         // 1 Loop), 2 mix 0..100, 3 quantize; value.
         PunchParam,
         FlexBeat,

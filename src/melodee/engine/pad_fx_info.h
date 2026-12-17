@@ -6,8 +6,8 @@
 #include <array>
 #include <string>
 
-// Parity phase 7b: what the user interface knows about the MPC's Pad FX
-// (its sixteen, in pad order, with their K1-K3 as Akai's guide lists them)
+// What the user interface knows about the MPC's Pad FX (its sixteen, in pad
+// order, with their K1-K3 as Akai's guide lists them), Melodee's Tape Stop,
 // and Flex Beat's pads (pad 1 Empty, then fifteen time effects).
 namespace melodee {
 
@@ -16,8 +16,9 @@ struct PadFxInfo {
     const char* name;
     std::array<ParamInfo, punch_params> params; // label nullptr: none there
 };
-const PadFxInfo& mpc_pad_fx(unsigned pad);          // pads 0..15
-const PadFxInfo& pad_fx_of(PunchKind kind);         // an MPC kind's; others: no parameters
+const PadFxInfo& mpc_pad_fx(unsigned pad);          // the stock MPC's legacy pad order and parameter meanings
+const PadFxInfo& pad_fx_of(PunchKind kind);         // live Pad FX parameters, including Tape Stop and Beat Repeat Mix
+constexpr unsigned pad_fx_tape_stop_index = 16;     // PunchParam's index for Tape Stop's dedicated K1-K2 values
 // Which punch a pad of the Pad FX page plays: banks 0 and 1 Melodee's own (and Flex Beat's four after Vinyl), bank 2
 // the MPC's sixteen (Project::punch_bank keeps the bank; files from before phase 7b hold 0 or 1). -1: none on that pad.
 constexpr unsigned punch_banks = 3;

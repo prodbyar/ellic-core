@@ -12,7 +12,7 @@ const char* punch_name(PunchKind kind) {
                                 "SWEEP DN", "SWEEP UP", "RING", "FLANGE", "DRIVE", "PAN", "TREMOLO", "DOWNER", "UPPER", "SCRATCH", "VINYL",
                                 "HALF SPEED", "CHORUS", "FLANGER", "PHASER", "COMB", "LP FILTER", "HP FILTER", "BP FILTER", "RING MOD",
                                 "LOFI", "COLOR", "GRANULATOR", "BEAT REPEAT", "REV STEPPER", "DELAY", "REVERB",
-                                "BACKSPIN", "TRANCE GATE", "SHUFFLE", "PUMP"};
+                                "BACKSPIN", "TRANCE GATE", "SHUFFLE", "PUMP", "TAPE STOP"};
     return names[unsigned(kind) % punch_count];
 }
 const char* punch_title(PunchKind kind) {
@@ -21,7 +21,7 @@ const char* punch_title(PunchKind kind) {
                                 "Sweep down", "Sweep up", "Ring", "Flange", "Drive", "Pan", "Tremolo", "Downer", "Upper", "Scratch", "Vinyl",
                                 "Half Speed", "Chorus", "Flanger", "Phaser", "Comb Filter", "LP Filter", "HP Filter", "BP Filter", "Ring Mod",
                                 "LoFi", "Color", "Granulator", "Beat Repeat", "Rev Stepper", "Delay", "Reverb",
-                                "Backspin", "Trance Gate", "Shuffle", "Pump"};
+                                "Backspin", "Trance Gate", "Shuffle", "Pump", "Tape Stop"};
     return names[unsigned(kind) % punch_count];
 }
 

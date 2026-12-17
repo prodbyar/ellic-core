@@ -22,6 +22,8 @@ enum class PunchKind : uint8_t {
     HalfSpeed, Chorus, Flanger, Phaser, Comb, LpLfo, HpLfo, BpLfo, RingMod, LoFi, Color, Granulator, BeatRepeat, RevStepper, Delay, Reverb,
     // and Flex Beat's time effects Melodee had none of (also on bank 2 after Vinyl).
     Backspin, TranceGate, Shuffle, Pump,
+    // A Melodee Pad FX: adjustable, tempo-synced Tape Stop.
+    TapeStop,
     Count
 };
 constexpr unsigned punch_mpc_first = unsigned(PunchKind::HalfSpeed); // the MPC's sixteen, in pad order

@@ -74,6 +74,16 @@ void Punch::mpc(float dry_l, float dry_r, float& wet_l, float& wet_r, double sin
         wet_l = dry_l + (wet_l - dry_l) * mix; wet_r = dry_r + (wet_r - dry_r) * mix;
         break;
     }
+    case K::TapeStop: { // decelerate over a selected number of bars; K2 blends the stopped sound with the input
+        const double duration = std::max(1.0, bar * pad_fx_speeds[std::clamp<int>(param[0], 0, 10)]);
+        const double rate = std::max(0.0, 1.0 - since / duration);
+        lag = std::min(lag + 1.0 - rate, double(history - 4));
+        replay(lag + 1);
+        const float mix = pct(1);
+        wet_l = dry_l + (wet_l * float(rate) - dry_l) * mix;
+        wet_r = dry_r + (wet_r * float(rate) - dry_r) * mix;
+        break;
+    }
     case K::Chorus: case K::Flanger: { // a modulated delay on the history, fed back into it
         phase += param[0] / 100.0 / fs(); phase -= std::floor(phase);
         bool chorus = kind == K::Chorus;
@@ -210,16 +220,9 @@ void Punch::mpc(float dry_l, float dry_r, float& wet_l, float& wet_r, double sin
         left[write] = dry_l + wet_l * fb; right[write] = dry_r + wet_r * fb;
         break;
     }
-    case K::BeatRepeat: { // the slice of DIVISION again and again, backwards with REVERSE, a resonant filter closing as it goes
+    case K::BeatRepeat: { // the slice of DIVISION again and again, forwards or backwards
         if (!param[1]) forwards(since, wet_l, wet_r); // its turns crossfaded, as Loop's
         else if (frozen) backwards(since, wet_l, wet_r);
-        if (!frozen) break;
-        double after = since - loop;
-        if (param[2] > 0) {
-            float closing = float(std::min(1.0, after / bar)); // over a bar
-            float g = std::tan(dsp::pi * std::clamp(14000 * std::exp2(-closing * 5), 60.0f, 16000.0f) / fs()), k = 2 - 1.9f * pct(2);
-            for (unsigned side = 0; side < 2; ++side) { float lp, bp, hp; svf(*io[side], g, k, s1[side], s2[side], lp, bp, hp); *io[side] = lp; }
-        }
         break;
     }
     case K::RevStepper: { // the slice of DELAY TIME played forwards, backwards, ... REPEATS times, then a new slice
@@ -320,6 +323,11 @@ void Punch::mpc(float dry_l, float dry_r, float& wet_l, float& wet_r, double sin
         break;
     }
     default: break;
+    }
+    if (kind == K::BeatRepeat) {
+        const float mix = pct(2);
+        wet_l = dry_l + (wet_l - dry_l) * mix;
+        wet_r = dry_r + (wet_r - dry_r) * mix;
     }
 }
 
