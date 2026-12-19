@@ -13,6 +13,7 @@ namespace melodee {
 // track's pattern is playing; or the same for the longest pattern playing on any track, so a sequence's tracks begin
 // together as the one playing ends (Settings' Launch row).
 enum class LaunchAt : uint8_t { NextBar, PatternEnd, SequenceEnd };
+constexpr uint8_t punch_beat_pad_fx = 128; // PunchOn pattern: Beat-profile hit, retained when recorded
 
 // LaunchAt::PatternEnd: the bar line at or after the end of the pass a pattern `length` ticks long, begun on tick
 // `start`, is playing at tick `now` (on its top: now). Ticks as the pattern plays them (a track's speed in them).
@@ -108,7 +109,7 @@ struct Command {
         // Parity phase 7b. Pad FX: up to four punches at once, each in a live slot: PunchOn / PunchOff / PunchDepth with
         // position = slot + 1 (0: slot 1, as before; PunchOff track 254: every slot). PunchParam: index = the MPC's Pad FX
         // 0..15, pattern = which of its K1-K3, value; 16: Tape Stop, pattern 0/1 = its K1/K2. FlexBeat: index 0 the pad (0 Empty, 1..15), 1 mode (0 One Shot,
-        // 1 Loop), 2 mix 0..100, 3 quantize; value.
+        // 1 Loop), 2 mix 0..100, 3 quantize; value. PunchOn pattern may also include punch_beat_pad_fx.
         PunchParam,
         FlexBeat,
         // Parity phase 9, MIDI and sync. MidiTrack: track, index = the channel its notes go out on (0 none), value = when

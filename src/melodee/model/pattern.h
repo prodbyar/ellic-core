@@ -218,14 +218,16 @@ struct Feel {
 struct PatternPunch {
     uint32_t tick = 0, length = sixteenth_ticks;
     uint8_t kind = 0, target = 255, depth = 100, snap = 2, tail = 1;
+    bool beat_pad_fx = false;
     bool operator==(const PatternPunch& o) const {
-        return tick == o.tick && length == o.length && kind == o.kind && target == o.target && depth == o.depth && snap == o.snap && tail == o.tail;
+        return tick == o.tick && length == o.length && kind == o.kind && target == o.target && depth == o.depth && snap == o.snap &&
+               tail == o.tail && beat_pad_fx == o.beat_pad_fx;
     }
 };
 constexpr unsigned max_pattern_punches = 32;
 // A punch as it was heard, in the sequencer's ticks since Play (`until` 0: still sounding); `felt`: its pad's
 // pressure has set its depth (the deepest is kept).
-struct PunchSpan { uint64_t from = 0, until = 0; uint8_t kind = 0, target = 255, depth = 100, snap = 2, tail = 1; bool felt = false; };
+struct PunchSpan { uint64_t from = 0, until = 0; uint8_t kind = 0, target = 255, depth = 100, snap = 2, tail = 1; bool felt = false, beat_pad_fx = false; };
 // A punch laid in a pattern `length` ticks long: one reaching past the end in two parts, up to the end and the rest
 // from the start (the engine carries on from the one into the other), never round to where it began.
 inline void lay_punch(std::vector<PatternPunch>& out, PatternPunch p, uint32_t length) {
@@ -256,6 +258,7 @@ inline std::vector<PatternPunch> heard_punches(const PunchSpan* spans, unsigned 
         p.tick = uint32_t(at);
         p.length = uint32_t(std::clamp<uint64_t>(until - from, 1, length));
         p.kind = spans[n].kind; p.target = spans[n].target; p.depth = spans[n].depth; p.snap = spans[n].snap; p.tail = spans[n].tail;
+        p.beat_pad_fx = spans[n].beat_pad_fx;
         lay_punch(out, p, length);
     }
     return out;

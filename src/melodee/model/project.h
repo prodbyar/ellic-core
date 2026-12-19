@@ -171,6 +171,7 @@ struct Marker {
 struct SongPunch {
     uint16_t bar = 0;
     uint8_t step = 0, length = 1, kind = 0, target = 255, depth = 100;
+    bool beat_pad_fx = false;
 };
 struct Song {
     TempoLane tempo; // roadmap P5: tempo changes over the song, stepped or ramped (TMPL)
@@ -483,6 +484,7 @@ struct Project {
     PadFxParams pad_fx_params = pad_fx_defaults; // the MPC's Pad FX, K1-K3 each (parity phase 7b)
     PadTapeStopParams tape_stop_params = pad_tape_stop_defaults; // Tape Stop's duration choice and wet/dry mix
     int16_t beat_repeat_mix = 100; // Beat Repeat K3; kept separately from PFXP's legacy resonance value
+    PadFxMix pad_fx_mix = pad_fx_mix_defaults(); // Beat Pad FX: one wet/dry value per stable PunchKind
     FlexSettings flex {};                        // Flex Beat (Shift + Pad FX)
     std::array<Track, track_count> tracks {};
     KnobFx knob_fx {};         // Knob FX (parity phase 7)

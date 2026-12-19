@@ -38,6 +38,10 @@ void Punch::set_params(const int16_t* values) {
         const auto& pi = info.params[n];
         param[n] = !pi.label ? 0 : values ? int16_t(std::clamp<int>(values[n], pi.min, pi.max)) : pi.initial;
     }
+    if (beat_full_effect) {
+        if (kind == K::TapeStop || kind == K::HalfSpeed) param[1] = 100;
+        else if (kind == K::BeatRepeat) param[2] = 100;
+    }
 }
 
 void Punch::begin_mpc() {

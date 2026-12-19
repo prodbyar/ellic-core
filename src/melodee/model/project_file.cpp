@@ -456,12 +456,12 @@ std::vector<uint8_t> save_project(const Project& project, const PatternBank& pat
                 for (const auto& e : pattern.euclids) { w.u8(e.key); w.u8(e.hits); w.u8(e.steps); w.u8(e.rotate); }
                 w.end(at);
             }
-            if (!pattern.punches.empty()) { // punches kept with it (pad-fx C): tick, length, kind, target, depth, snap | tail << 4
+            if (!pattern.punches.empty()) { // tick, length, kind, target, depth, snap | Beat flag << 2 | tail << 4
                 at = w.begin("KEPT");   // | 128: kept since they end with their pattern (one across the loop point in two parts)
                 w.u8(t); w.u8(p); w.u8(unsigned(pattern.punches.size()));
                 for (const auto& k : pattern.punches) {
                     w.u32(k.tick); w.u32(k.length); w.u8(k.kind); w.u8(k.target); w.u8(k.depth);
-                    w.u8(unsigned(k.snap & 3) | unsigned(k.tail & 3) << 4 | 128);
+                    w.u8(unsigned(k.snap & 3) | (k.beat_pad_fx ? 4 : 0) | unsigned(k.tail & 3) << 4 | 128);
                 }
                 w.end(at);
             }
@@ -603,11 +603,11 @@ std::vector<uint8_t> save_project(const Project& project, const PatternBank& pat
     at = w.begin("TRNS"); // each track's transposition
     for (unsigned t = 0; t < track_count; ++t) w.i16(project.tracks[t].transpose);
     w.end(at);
-    at = w.begin("SPCH"); // punches written into the song
+    at = w.begin("SPCH"); // punches written into the song; step bit 7 marks a Beat Pad FX hit
     w.u16(project.song.punch_count);
     for (unsigned n = 0; n < project.song.punch_count; ++n) {
         const auto& e = project.song.punches[n];
-        w.u16(e.bar); w.u8(e.step); w.u8(e.length); w.u8(e.kind); w.u8(e.target); w.u8(e.depth);
+        w.u16(e.bar); w.u8((e.step & 15) | (e.beat_pad_fx ? 128 : 0)); w.u8(e.length); w.u8(e.kind); w.u8(e.target); w.u8(e.depth);
     }
     w.end(at);
     at = w.begin("PDFX"); // each sampler pad's own chain
@@ -646,6 +646,10 @@ std::vector<uint8_t> save_project(const Project& project, const PatternBank& pat
     w.u8(1);
     for (auto v : project.tape_stop_params) w.i16(v);
     w.i16(project.beat_repeat_mix);
+    w.end(at);
+    at = w.begin("PFMX"); // Beat Pad FX Mix by stable PunchKind, separate from legacy depth
+    w.u8(1); w.u8(unsigned(project.pad_fx_mix.size()));
+    for (auto value : project.pad_fx_mix) w.u8(value);
     w.end(at);
     at = w.begin("CMPR"); // the master compressor (parity phase 7)
     {
@@ -1737,6 +1741,7 @@ std::string load_project(const std::vector<uint8_t>& data, Project& target, Patt
                 punch.kind = uint8_t(r.u8()); punch.target = uint8_t(r.u8()); punch.depth = uint8_t(std::min(100u, r.u8()));
                 unsigned grid = r.u8();
                 punch.snap = uint8_t(grid & 3); punch.tail = uint8_t(std::min(2u, (grid >> 4) & 3));
+                punch.beat_pad_fx = (grid & 4) != 0;
                 if (r.ok && pattern.punches.size() < max_pattern_punches) pattern.punches.push_back(punch);
                 if (r.ok && !(grid & 128)) played_on[t].set(p); // from before they ended with their pattern
             }
@@ -2178,7 +2183,9 @@ std::string load_project(const std::vector<uint8_t>& data, Project& target, Patt
             unsigned count = r.u16();
             for (unsigned k = 0; k < count && r.ok; ++k) {
                 SongPunch e;
-                e.bar = uint16_t(std::min<unsigned>(r.u16(), song_bars)); e.step = uint8_t(r.u8() % 16); e.length = uint8_t(std::max(1u, r.u8()));
+                e.bar = uint16_t(std::min<unsigned>(r.u16(), song_bars));
+                unsigned step = r.u8(); e.step = uint8_t(step % 16); e.beat_pad_fx = (step & 128) != 0;
+                e.length = uint8_t(std::max(1u, r.u8()));
                 e.kind = uint8_t(r.u8() % punch_kinds); e.target = uint8_t(r.u8()); e.depth = uint8_t(std::min(100u, r.u8()));
                 if (e.target != 255 && e.target >= track_count) e.target = 255;
                 if (r.ok) project->song.add_punch(e);
@@ -2230,6 +2237,14 @@ std::string load_project(const std::vector<uint8_t>& data, Project& target, Patt
                 project->tape_stop_params[1] = int16_t(std::clamp(r.i16(), 0, 100));
                 project->beat_repeat_mix = int16_t(std::clamp(r.i16(), 0, 100));
             }
+        } else if (name == "PFMX") {
+            unsigned version = r.u8(), count = r.u8();
+            if (version != 1) continue;
+            for (unsigned n = 0; n < count; ++n) {
+                unsigned value = r.u8();
+                if (n < project->pad_fx_mix.size()) project->pad_fx_mix[n] = uint8_t(std::min(value, 100u));
+            }
+            if (!r.ok) return "damaged section PFMX";
         } else if (name == "CMPR") {
             auto& c = project->compressor;
             c.on = r.u8() != 0; c.color = r.u8() != 0;

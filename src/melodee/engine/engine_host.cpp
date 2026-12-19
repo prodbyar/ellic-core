@@ -896,7 +896,7 @@ void EngineHost::apply(const Command& c) {
     case Type::SongRecord: song_recording = c.value != 0; break;
     case Type::PunchOn: {
         PendingPunch p {true, c.track, PunchKind((c.index & 0xff) % punch_count), punch_depth_of(c.value),
-                        unsigned(c.pattern & 3), unsigned((c.pattern >> 4) & 3) % 3};
+                        unsigned(c.pattern & 3), unsigned((c.pattern >> 4) & 3) % 3, (c.pattern & punch_beat_pad_fx) != 0};
         unsigned s = c.position ? (c.position - 1) % live_slots : 0;
         live_punch = true;
         if (punch_from_song) { punch.stop(); punch_from_song = false; } // a punch by hand wins over the song's
@@ -3336,7 +3336,7 @@ void EngineHost::ext_release(uint64_t at) {
 void EngineHost::start_live(unsigned s, const PendingPunch& p) {
     auto& l = live[s % live_slots];
     if (p.target != l.target) { l.punch.clear(); l.target = p.target; } // a new signal: the old history is not its own
-    l.punch.start(p.kind, p.depth, bar_length(), bar_length() / (4u << p.snap), p.tail, params_of(p.kind));
+    l.punch.start(p.kind, p.depth, bar_length(), bar_length() / (4u << p.snap), p.tail, params_of(p.kind), p.beat_pad_fx);
 }
 
 // Every slot on this target runs, held or not, so its history always holds what just played: a repeat's turns
@@ -3395,7 +3395,7 @@ void EngineHost::restore_flex(unsigned t) {
 
 void EngineHost::start_punch(const PendingPunch& p) {
     if (p.target != punch_target) { punch.clear(); punch_target = p.target; } // a new signal: the old history is not its own
-    punch.start(p.kind, p.depth, bar_length(), bar_length() / (4u << p.snap), p.tail, params_of(p.kind));
+    punch.start(p.kind, p.depth, bar_length(), bar_length() / (4u << p.snap), p.tail, params_of(p.kind), p.beat_pad_fx);
 }
 
 void EngineHost::play_song_punches() {
@@ -3405,7 +3405,7 @@ void EngineHost::play_song_punches() {
     for (unsigned n = 0; n < song.punch_count; ++n) {
         const auto& e = song.punches[n];
         if (e.bar != song_bar_now || e.step != step) continue;
-        start_punch({false, e.target, PunchKind(e.kind % punch_count), e.depth / 100.0f, 2, 1});
+        start_punch({false, e.target, PunchKind(e.kind % punch_count), e.depth / 100.0f, 2, e.beat_pad_fx ? 0u : 1u, e.beat_pad_fx});
         punch_from_song = true;
         song_punch_until = tick_now + std::max<uint32_t>(1, e.length) * sixteenth_ticks;
     }
@@ -3432,6 +3432,7 @@ void EngineHost::play_pattern_punches(unsigned t, const Pattern& pattern, uint32
         slot->depth = e.depth / 100.0f;
         slot->snap = e.snap & 3u;
         slot->tail = e.tail % 3u;
+        slot->beat_pad_fx = e.beat_pad_fx;
         slot->due = true;
         slot->until = until;
     }
@@ -3479,7 +3480,7 @@ void EngineHost::drop_punches() {
 }
 
 void EngineHost::sound_kept(Kept& k) {
-    k.punch.start(k.kind, k.depth, bar_length(), bar_length() / (4u << k.snap), k.tail, params_of(k.kind));
+    k.punch.start(k.kind, k.depth, bar_length(), bar_length() / (4u << k.snap), k.tail, params_of(k.kind), k.beat_pad_fx);
     k.on = true;
 }
 

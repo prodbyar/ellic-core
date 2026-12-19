@@ -1045,7 +1045,7 @@ private:
     unsigned tap_sends = 0;
     // Punch: one on the master or a track. A press while playing waits for
     // the next step of its snap grid.
-    struct PendingPunch { bool waiting = false; uint8_t target = 255; PunchKind kind {}; float depth = 1; unsigned snap = 2, tail = 0; };
+    struct PendingPunch { bool waiting = false; uint8_t target = 255; PunchKind kind {}; float depth = 1; unsigned snap = 2, tail = 0; bool beat_pad_fx = false; };
     Punch punch; // the song's punches
     uint8_t punch_target = 255;
     // Pad FX (parity phase 7b): four punches held at once, in series on their target, each with its own grid wait.
@@ -1141,6 +1141,7 @@ private:
         uint8_t target = 255, track = 255;
         uint32_t until = 0;
         bool on = false, due = false;
+        bool beat_pad_fx = false;
         PunchKind kind {};
         float depth = 1;
         unsigned snap = 2, tail = 1;
@@ -1158,7 +1159,7 @@ private:
     void drop_punches();                                            // the transport stops: the song's punch and the kept ones let go
     static bool same_punch(const Kept& k, const PatternPunch& e) {
         return k.kind == PunchKind(e.kind % punch_count) && k.target == e.target && k.depth == e.depth / 100.0f && k.snap == (e.snap & 3u) &&
-               k.tail == e.tail % 3u;
+               k.tail == e.tail % 3u && k.beat_pad_fx == e.beat_pad_fx;
     }
     bool hand_punch() const;                                        // a live punch sounds
     void start_punch(const PendingPunch& p);

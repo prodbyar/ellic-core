@@ -29,6 +29,9 @@ enum class PunchKind : uint8_t {
 constexpr unsigned punch_mpc_first = unsigned(PunchKind::HalfSpeed); // the MPC's sixteen, in pad order
 constexpr unsigned punch_params = 3;
 inline bool punch_is_mpc(PunchKind k) { return unsigned(k) >= punch_mpc_first && unsigned(k) < punch_mpc_first + 16; }
+inline bool punch_has_independent_mix(PunchKind k) {
+    return k != PunchKind::BeatRepeat && k != PunchKind::RevStepper && k != PunchKind::TapeStop && k != PunchKind::HalfSpeed;
+}
 constexpr unsigned punch_count = unsigned(PunchKind::Count);
 static_assert(punch_count == punch_kinds, "the model's count of punches");
 const char* punch_name(PunchKind kind);      // as on the pads: "LOOP 4"
@@ -46,10 +49,11 @@ public:
     explicit Punch(bool buffer = true) : left(buffer ? new float[history]() : nullptr), right(buffer ? new float[history]() : nullptr) {}
     // `bar` and `grid` in samples (the song's bar and the snap grid); depth
     // 0..1; tail 0 cut (over seam_seconds), 1 fade (60 ms), 2 ring (a second and a half).
-    void start(PunchKind kind, float depth, double bar, double grid, unsigned tail, const int16_t* params = nullptr);
+    void start(PunchKind kind, float depth, double bar, double grid, unsigned tail, const int16_t* params = nullptr,
+               bool beat_pad_fx = false);
     void set_params(const int16_t* values); // the MPC kinds' K1-K3 (pad_fx_info.h ranges); nullptr: their initial values
     void stop();
-    void set_depth(float d) { depth = d; }
+    void set_depth(float d) { depth = beat_full_effect ? 1.0f : d; }
     bool on() const { return held; }
     float depth_now() const { return depth; }
     bool active() const { return held || fading > 0; }
@@ -90,6 +94,7 @@ private:
     unsigned write = 0;
     unsigned fresh = 0; // frames written into the history since clear() (at most `history`): older ones read as 0
     bool held = false, frozen = false;
+    bool beat_full_effect = false;
     bool relive = false; // Rev Stepper: a new slice let through after its turns, faded in
     PunchKind kind = PunchKind::Loop4;
     float depth = 1, fading = 0, fade_step = 0;

@@ -2037,6 +2037,10 @@ void kept_punches() {
         const PunchSpan long_one[] {{0, 0, 9, 255, 100, 2, 1, false}}; // held over two passes: one pass long, in two parts
         auto whole = heard_punches(long_one, 1, 1000, 232, 384);
         CHECK(whole.size() == 2 && whole[0].tick == 232 && whole[0].length == 152 && whole[1].tick == 0 && whole[1].length == 232);
+        PunchSpan beat_span = long_one[0];
+        beat_span.beat_pad_fx = true;
+        auto beat_whole = heard_punches(&beat_span, 1, 1000, 232, 384);
+        CHECK(beat_whole.size() == 2 && beat_whole[0].beat_pad_fx && beat_whole[1].beat_pad_fx);
         const PunchSpan from_top[] {{768, 0, 9, 255, 100, 2, 1, false}}; // a whole pass from its top: one
         auto top = heard_punches(from_top, 1, 1152, 0, 384);
         CHECK(top.size() == 1 && top[0].tick == 0 && top[0].length == 384);
@@ -2095,13 +2099,16 @@ void kept_punches() {
         auto project = std::make_unique<Project>();
         auto bank = std::make_unique<PatternBank>();
         project->song.add_punch({2, 4, 8, 3, 255, 90});
-        bank->at[3][5].punches = {{0, 960, 8, 255, 100, 2, 1}, {2880, 480, 14, 3, 70, 3, 2}};
+        project->song.add_punch({3, 5, 2, 4, 255, 100, true});
+        bank->at[3][5].punches = {{0, 960, 8, 255, 100, 2, 1}, {2880, 480, 14, 3, 70, 3, 2, true}};
         auto data = save_project(*project, *bank);
         auto copy = std::make_unique<Project>();
         auto copy_bank = std::make_unique<PatternBank>();
         CHECK(load_project(data, *copy, *copy_bank).empty());
         CHECK(copy_bank->at[3][5] == bank->at[3][5] && copy_bank->at[3][5].punches.size() == 2);
-        CHECK(copy->song.punch_count == 1 && copy->song.punches[0].bar == 2 && copy->song.punches[0].kind == 3);
+        CHECK(copy->song.punch_count == 2 && copy->song.punches[0].bar == 2 && copy->song.punches[0].kind == 3);
+        CHECK(!copy->song.punches[0].beat_pad_fx && copy->song.punches[1].beat_pad_fx && copy->song.punches[1].step == 5);
+        CHECK(!copy_bank->at[3][5].punches[0].beat_pad_fx && copy_bank->at[3][5].punches[1].beat_pad_fx);
         CHECK(copy_bank->at[0][0].punches.empty() && copy_bank->at[3][4].punches.empty());
         // A file from before kept punches ended with their pattern (no 128 in a punch's last byte): one across the
         // loop point is read in two parts; a file since is read as it is.
@@ -2952,6 +2959,99 @@ void pad_fx_and_flex() {
         auto long_stop = render_stop(1, 100, 23000);  // 1 bar
         CHECK(short_stop[11025] < long_stop[11025] && short_stop[22500] < 0.1f && long_stop[22500] > 0.5f);
     }
+    // A supported Beat effect has one outer Mix, including at the endpoints and halfway.
+    for (float mix : {0.0f, 0.5f, 1.0f}) {
+        Punch punch;
+        punch.start(PunchKind::Gate, mix, bar, 1000, 0, nullptr, true);
+        std::vector<float> l(900, 0.75f), r(900, 0.75f);
+        punch.process(l.data(), r.data(), unsigned(l.size()));
+        CHECK(std::fabs(l.back() - 0.75f * (1 - mix)) < 1e-6f);
+    }
+    // Beat's no-Mix kinds ignore saved internal Mix and depth for new hits only, including live parameter changes.
+    for (auto kind : {PunchKind::TapeStop, PunchKind::HalfSpeed, PunchKind::BeatRepeat}) {
+        int16_t params[] {3, 0, 0};
+        if (kind == PunchKind::HalfSpeed) params[0] = 1;
+        auto render = [&](bool beat, bool full) {
+            Punch punch;
+            std::vector<float> l(1024), r(1024);
+            for (unsigned n = 0; n < l.size(); ++n) l[n] = r[n] = signal(n);
+            punch.process(l.data(), r.data(), unsigned(l.size()));
+            int16_t values[] {params[0], params[1], params[2]};
+            if (full) values[kind == PunchKind::BeatRepeat ? 2 : 1] = 100;
+            punch.start(kind, beat ? 0.0f : 1.0f, even_bar, even_bar / 16, 0, values, beat);
+            punch.set_depth(0.0f);
+            if (!beat) punch.set_depth(1.0f);
+            punch.set_params(values);
+            l.resize(25000); r.resize(25000);
+            for (unsigned n = 0; n < l.size(); ++n) l[n] = r[n] = signal(n + 1024);
+            punch.process(l.data(), r.data(), unsigned(l.size()));
+            return l;
+        };
+        auto beat = render(true, false), full = render(false, true), legacy = render(false, false);
+        CHECK(beat == full && beat != legacy);
+        if (kind == PunchKind::TapeStop) CHECK(std::fabs(beat.back()) < 1e-6f);
+    }
+    // The marker survives all host start paths, while unmarked recorded effects keep their original sound.
+    {
+        auto peak_after_stop = [](unsigned path, bool beat) {
+            auto project = std::make_unique<Project>();
+            auto patterns = std::make_unique<PatternBank>();
+            tone_kit(*project, 0);
+            project->tracks[0].pads[0].play = PadPlay::OneShot;
+            project->tape_stop_params = {3, 0}; // legacy internal Mix is dry
+            put(patterns->at[0][0], 0, uint8_t(sampler_first_note), 100);
+            if (path == 1) patterns->at[0][0].punches.push_back({0, 1920, uint8_t(PunchKind::TapeStop), 255, 50, 2, 0, beat});
+            if (path == 2) {
+                project->song.place({0, 0, 0, 1, false});
+                project->song.add_punch({0, 0, 8, uint8_t(PunchKind::TapeStop), 255, 50, beat});
+            }
+            auto host = std::make_unique<EngineHost>();
+            host->load(*project, *patterns);
+            auto tone = tone_sample();
+            CHECK(host->offer_sample(0, &tone));
+            if (path == 0) {
+                Command on {Command::Type::PunchOn, 255, uint8_t(2 | 64 | (beat ? punch_beat_pad_fx : 0)),
+                            uint16_t(PunchKind::TapeStop), 50};
+                host->send(on);
+            }
+            host->send({Command::Type::Play, 0, 0, 0, int16_t(path == 2)});
+            std::vector<int32_t> out(256);
+            for (unsigned n = 0; n < 180; ++n) host->render(out.data(), 128, 1);
+            float peak = 0;
+            for (unsigned n = 0; n < 12; ++n) {
+                host->render(out.data(), 128, 1);
+                for (auto sample : out) peak = std::max(peak, std::fabs(sample / 2147483648.0f));
+            }
+            return peak;
+        };
+        for (unsigned path = 0; path < 3; ++path) {
+            CHECK(peak_after_stop(path, true) < 0.001f);
+            CHECK(peak_after_stop(path, false) > 0.01f);
+        }
+        auto song_release = [](bool beat) {
+            auto project = std::make_unique<Project>();
+            auto patterns = std::make_unique<PatternBank>();
+            tone_kit(*project, 0);
+            project->tracks[0].pads[0].play = PadPlay::OneShot;
+            put(patterns->at[0][0], 0, uint8_t(sampler_first_note), 100);
+            project->song.place({0, 0, 0, 1, false});
+            project->song.add_punch({0, 0, 4, uint8_t(PunchKind::TapeStop), 255, 100, beat});
+            auto host = std::make_unique<EngineHost>();
+            host->load(*project, *patterns);
+            auto tone = tone_sample();
+            CHECK(host->offer_sample(0, &tone));
+            host->send({Command::Type::Play, 0, 0, 0, 1});
+            std::vector<int32_t> out(256);
+            for (unsigned n = 0; n < 175; ++n) host->render(out.data(), 128, 1);
+            float peak = 0;
+            for (unsigned n = 0; n < 3; ++n) {
+                host->render(out.data(), 128, 1);
+                for (auto sample : out) peak = std::max(peak, std::fabs(sample / 2147483648.0f));
+            }
+            return peak;
+        };
+        CHECK(song_release(true) > song_release(false) * 2); // Cut versus the legacy 60 ms Fade
+    }
     // At 96 kHz, a two-bar stop at 60 BPM outlasts the two-second history. Its read-head must keep slowing,
     // rather than reaching the buffer limit and returning to live speed.
     {
@@ -3060,6 +3160,8 @@ void pad_fx_and_flex() {
         project->pad_fx_params[12][2] = 23; // legacy PFXP resonance remains distinct from Beat Repeat's Mix
         project->tape_stop_params = {6, 73};
         project->beat_repeat_mix = 41;
+        project->pad_fx_mix[unsigned(PunchKind::Chorus)] = 17;
+        project->pad_fx_mix[unsigned(PunchKind::Gate)] = 83;
         project->flex = {1, 60, false};
         auto bytes = save_project(*project, *patterns);
         auto back = std::make_unique<Project>();
@@ -3067,12 +3169,14 @@ void pad_fx_and_flex() {
         CHECK(back->pad_fx_params[14][1] == 80 && back->pad_fx_params[14][2] == 2 && back->flex.mode == 1 && back->flex.mix == 60 && !back->flex.quantize);
         CHECK(back->pad_fx_params[12][2] == 23 && back->tape_stop_params == PadTapeStopParams({6, 73}) &&
               back->beat_repeat_mix == 41);
+        CHECK(back->pad_fx_mix[unsigned(PunchKind::Chorus)] == 17 && back->pad_fx_mix[unsigned(PunchKind::Gate)] == 83);
         auto legacy = bytes;
         for (size_t n = 0; n + 4 <= legacy.size(); ++n)
-            if (std::memcmp(&legacy[n], "PFX2", 4) == 0) std::memcpy(&legacy[n], "XXXX", 4);
+            if (std::memcmp(&legacy[n], "PFX2", 4) == 0 || std::memcmp(&legacy[n], "PFMX", 4) == 0) std::memcpy(&legacy[n], "XXXX", 4);
         auto old_pfxp = std::make_unique<Project>();
         CHECK(load_project(legacy, *old_pfxp, *patterns).empty() && old_pfxp->pad_fx_params[12][2] == 23 &&
-              old_pfxp->tape_stop_params == pad_tape_stop_defaults && old_pfxp->beat_repeat_mix == 100);
+              old_pfxp->tape_stop_params == pad_tape_stop_defaults && old_pfxp->beat_repeat_mix == 100 &&
+              old_pfxp->pad_fx_mix == pad_fx_mix_defaults());
         for (size_t n = 0; n + 4 <= bytes.size(); ++n) if (std::memcmp(&bytes[n], "PFXP", 4) == 0) std::memcpy(&bytes[n], "XXXX", 4);
         auto old = std::make_unique<Project>();
         CHECK(load_project(bytes, *old, *patterns).empty() && old->pad_fx_params == pad_fx_defaults && old->flex.quantize);

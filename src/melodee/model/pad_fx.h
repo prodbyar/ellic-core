@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (C) 2026 Kerem Kilic (Ellic Studio)
 #pragma once
+#include "melodee/model/sampler.h"
 #include <array>
 #include <cstdint>
 
@@ -19,6 +20,13 @@ constexpr PadFxParams pad_fx_defaults {{
 
 using PadTapeStopParams = std::array<int16_t, 2>;
 constexpr PadTapeStopParams pad_tape_stop_defaults {{3, 100}};
+
+using PadFxMix = std::array<uint8_t, punch_kinds>;
+constexpr PadFxMix pad_fx_mix_defaults() {
+    PadFxMix values {};
+    for (auto& value : values) value = 100;
+    return values;
+}
 
 struct FlexSettings {
     uint8_t mode = 0;       // K1: 0 One Shot, 1 Loop

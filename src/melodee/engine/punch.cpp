@@ -30,9 +30,10 @@ void Punch::clear() {
     held = frozen = false; fading = 0;
 }
 
-void Punch::start(PunchKind k, float d, double bar_samples, double grid_samples, unsigned tail_mode, const int16_t* values) {
+void Punch::start(PunchKind k, float d, double bar_samples, double grid_samples, unsigned tail_mode, const int16_t* values, bool beat_pad_fx) {
     if (!left) return;
-    kind = k; depth = d; bar = std::max(256.0, bar_samples); grid = std::clamp(grid_samples, 64.0, bar);
+    kind = k; beat_full_effect = beat_pad_fx && !punch_has_independent_mix(k);
+    set_depth(d); bar = std::max(256.0, bar_samples); grid = std::clamp(grid_samples, 64.0, bar);
     set_params(values);
     held = true; fading = 0; age = begun = 0; lag = 0; speed = 1;
     {
